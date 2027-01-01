@@ -228,6 +228,7 @@
   </div>
   <!-- Manual Review Trigger -->
   <form method="post" action="/admin/review-leads" id="review-form">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
     <input type="hidden" name="hours" value="24" />
     <button type="submit" class="btn btn-review" id="btn-review-leads" onclick="startReviewAnimation()">
       🔄 <span id="review-btn-text">Revisar Leads Recentes</span>
@@ -383,9 +384,10 @@
             {{ lead.created_at.strftime('%d/%m/%Y %H:%M') if lead.created_at else '—' }}
           </td>
           <td style="white-space: nowrap;">
-            <button onclick="openLeadDetails('{{ lead.lead_id }}')" class="btn btn-ghost btn-sm">🔍 Detalhes</button>
+            <button type="button" data-lead-id="{{ lead.lead_id }}" onclick="openLeadDetails(this.dataset.leadId)" class="btn btn-ghost btn-sm">🔍 Detalhes</button>
             {% if lead.status in ['failed', 'skipped', 'received'] %}
             <form method="post" action="/leads/{{ lead.id }}/retry" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
               <button type="submit" class="btn btn-warning btn-sm">↻ Reenviar</button>
             </form>
             {% endif %}
@@ -601,7 +603,7 @@
     switchTab('tab-info');
 
     try {
-      const response = await fetch(`/api/leads/${leadId}`);
+      const response = await fetch(`/api/leads/${encodeURIComponent(leadId)}`);
       if (!response.ok) throw new Error('Não foi possível obter os detalhes do lead.');
       
       const data = await response.json();
@@ -627,8 +629,10 @@
       
       // Status
       const statusBadge = document.getElementById('detail-status');
-      statusBadge.className = `badge badge-${data.status}`;
-      statusBadge.innerText = data.status;
+      const allowedStatuses = ['forwarded', 'failed', 'received', 'skipped'];
+      const safeStatus = allowedStatuses.includes(data.status) ? data.status : '';
+      statusBadge.className = safeStatus ? `badge badge-${safeStatus}` : 'badge';
+      statusBadge.innerText = data.status || '—';
       
       // CRM url
       if (data.forwarded_to) {
@@ -681,7 +685,16 @@
     } catch (err) {
       console.error(err);
       document.getElementById('detail-lead-id').innerText = 'Erro ao carregar detalhes';
-      document.getElementById('detail-fields-body').innerHTML = `<tr><td colspan="2" style="text-align:center;color:var(--red);">${err.message}</td></tr>`;
+      const fieldsBody = document.getElementById('detail-fields-body');
+      fieldsBody.textContent = '';
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 2;
+      td.style.textAlign = 'center';
+      td.style.color = 'var(--red)';
+      td.textContent = err.message || 'Erro ao carregar detalhes.';
+      tr.appendChild(td);
+      fieldsBody.appendChild(tr);
     }
   }
 

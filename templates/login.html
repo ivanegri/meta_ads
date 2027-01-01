@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — Meta Leads Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0d0f17;
+      --bg-card: #161a27;
+      --bg-card2: #1e2336;
+      --border: #2a2f45;
+      --accent: #4f7fff;
+      --accent-glow: rgba(79,127,255,0.22);
+      --accent2: #9b59f5;
+      --red: #ef4444;
+      --yellow: #f59e0b;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --radius: 14px;
+      --radius-sm: 8px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      top: -220px; left: -220px;
+      width: 600px; height: 600px;
+      background: radial-gradient(circle, rgba(79,127,255,0.12) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    body::after {
+      content: '';
+      position: fixed;
+      bottom: -220px; right: -220px;
+      width: 560px; height: 560px;
+      background: radial-gradient(circle, rgba(155,89,245,0.10) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .login-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 40px 36px;
+      width: 100%;
+      max-width: 400px;
+      position: relative;
+      z-index: 1;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      animation: fadeUp 0.35s ease;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .brand-icon {
+      width: 42px; height: 42px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+    .brand-text {
+      font-weight: 700;
+      font-size: 17px;
+      line-height: 1.2;
+    }
+    .brand-text span {
+      display: block;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 6px;
+    }
+    .subtitle {
+      font-size: 13px;
+      color: var(--text-muted);
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .alert {
+      border-radius: var(--radius-sm);
+      padding: 11px 14px;
+      font-size: 13px;
+      margin-bottom: 18px;
+      line-height: 1.45;
+    }
+    .alert-error {
+      background: rgba(239,68,68,0.12);
+      border: 1px solid rgba(239,68,68,0.3);
+      color: #fca5a5;
+    }
+    .alert-warning {
+      background: rgba(245,158,11,0.12);
+      border: 1px solid rgba(245,158,11,0.3);
+      color: #fcd34d;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .input-wrap {
+      position: relative;
+    }
+    .form-group input {
+      width: 100%;
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: var(--radius-sm);
+      padding: 11px 14px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .form-group input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+    .form-group input.has-toggle {
+      padding-right: 44px;
+    }
+
+    .toggle-pw {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 4px;
+      font-size: 15px;
+      line-height: 1;
+      transition: color 0.15s;
+    }
+    .toggle-pw:hover {
+      color: var(--text);
+    }
+
+    .btn-submit {
+      width: 100%;
+      padding: 12px 16px;
+      margin-top: 8px;
+      border: none;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, var(--accent), #3b6fe0);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
+    }
+    .btn-submit:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(79,127,255,0.35);
+    }
+    .btn-submit:active {
+      transform: translateY(0);
+    }
+
+    .footer {
+      margin-top: 26px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      opacity: 0.7;
+    }
+  </style>
+</head>
+<body>
+  <div class="login-card">
+    <div class="brand">
+      <div class="brand-icon">📡</div>
+      <div class="brand-text">
+        Meta Leads Hub
+        <span>Central de Leads</span>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <h1>Acesso ao Painel</h1>
+    <p class="subtitle">Entre com suas credenciais de administrador</p>
+
+    {% if not configured %}
+    <div class="alert alert-warning">
+      <strong>Configuração pendente:</strong> defina a variável <code>ADMIN_PASSWORD</code> no arquivo <code>.env</code> do servidor para habilitar o login.
+    </div>
+    {% elif error %}
+    <div class="alert alert-error" role="alert">
+      {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="post" action="/login">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next" value="{{ next_url }}" />
+
+      <div class="form-group">
+        <label for="username">Usuário</label>
+        <input
+          type="text"
+          id="username"
+          name="username"
+          value="{{ username or '' }}"
+          placeholder="admin"
+          autocomplete="username"
+          required
+          autofocus
+        />
+      </div>
+
+      <div class="form-group">
+        <label for="password">Senha</label>
+        <div class="input-wrap">
+          <input
+            type="password"
+            id="password"
+            name="password"
+            class="has-toggle"
+            placeholder="••••••••"
+            autocomplete="current-password"
+            required
+          />
+          <button
+            type="button"
+            class="toggle-pw"
+            id="toggle-pw"
+            aria-label="Mostrar ou ocultar senha"
+            title="Mostrar/ocultar senha"
+          >👁️</button>
+        </div>
+      </div>
+
+      <button type="submit" class="btn-submit" {% if not configured %}disabled style="opacity:0.5;cursor:not-allowed;"{% endif %}>
+        Entrar
+      </button>
+    </form>
+
+    <div class="footer">
+      🔒 Acesso restrito &mdash; HeadOffice
+    </div>
+  </div>
+
+  <script>
+    const toggleBtn = document.getElementById('toggle-pw');
+    const pwInput = document.getElementById('password');
+    if (toggleBtn && pwInput) {
+      toggleBtn.addEventListener('click', function () {
+        const isHidden = pwInput.type === 'password';
+        pwInput.type = isHidden ? 'text' : 'password';
+        this.textContent = isHidden ? '🙈' : '👁️';
+      });
+    }
+  </script>
+</body>
+</html>

@@ -246,7 +246,15 @@
         <span class="icon">📚</span> API Docs
       </a>
     </nav>
-    <div class="sidebar-footer">v1.0.0 &mdash; HeadOffice</div>
+    <div class="sidebar-footer">
+      <form method="post" action="/logout" style="margin-bottom: 12px;">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
+        <button type="submit" class="btn btn-ghost btn-sm" style="width: 100%; justify-content: center;">
+          🚪 Sair
+        </button>
+      </form>
+      v1.0.0 &mdash; HeadOffice
+    </div>
   </aside>
 
   <main class="main">
