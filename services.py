@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime, timedelta
 from typing import Optional
@@ -14,12 +15,28 @@ from typing import Optional
 import httpx
 from pymongo.database import Database
 
+import auth
 from models import Lead, InstanceMapping, MetaConnection
 
 logger = logging.getLogger(__name__)
 
 META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "")
 META_GRAPH_API_VERSION = "v19.0"
+
+_SENSITIVE_PARAM_RE = re.compile(
+    r"((?:access_token|client_secret|fb_exchange_token|code)=)[^&\s'\"]+",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_error(err: Exception) -> str:
+    """Redacts secrets/tokens from exception strings (e.g. httpx URL query params) before logging."""
+    return _SENSITIVE_PARAM_RE.sub(r"\1[REDACTED]", str(err))
+
+
+def _is_meta_graph_url(url: Optional[str]) -> bool:
+    """Ensures pagination next URLs only target Meta's official Graph API over HTTPS."""
+    return bool(url) and url.startswith("https://graph.facebook.com/")
 
 
 # ---------------------------------------------------------------------------
@@ -46,21 +63,21 @@ def fetch_lead_details(lead_id: str, db: Database, page_id: Optional[str] = None
     url = f"https://graph.facebook.com/{META_GRAPH_API_VERSION}/{lead_id}"
     params = {
         "fields": "id,created_time,field_data,form_id,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,platform",
-        "access_token": access_token,
     }
+    headers = {"Authorization": f"Bearer {access_token}"}
 
     try:
         with httpx.Client(timeout=15.0) as client:
-            response = client.get(url, params=params)
+            response = client.get(url, params=params, headers=headers)
             response.raise_for_status()
             res = response.json()
             if page_id and isinstance(res, dict):
                 res["page_id"] = page_id
             return res
     except httpx.HTTPStatusError as e:
-        logger.error(f"HTTP error fetching lead {lead_id}: {e.response.text}")
+        logger.error(f"HTTP error fetching lead {lead_id}: status={e.response.status_code} body={e.response.text[:300]}")
     except Exception as e:
-        logger.error(f"Error fetching lead {lead_id}: {e}")
+        logger.error(f"Error fetching lead {lead_id}: {_sanitize_error(e)}")
 
     return None
 
@@ -191,36 +208,48 @@ def forward_lead(db: Database, lead: Lead, mapping: InstanceMapping) -> bool:
     now = datetime.utcnow()
 
     try:
-        with httpx.Client(timeout=20.0) as client:
-            response = client.post(mapping.crm_url, content=payload_str, headers=headers)
+        validated_crm_url = auth.validate_crm_url(mapping.crm_url, require_dns_resolution=True)
+    except ValueError as e:
+        error_msg = f"URL bloqueada por política de segurança: {e}"
+        db.leads.update_one(
+            {"lead_id": lead.lead_id},
+            {"$set": {"status": "failed", "forwarded_to": mapping.crm_url, "error_message": error_msg[:500], "updated_at": now}}
+        )
+        logger.error(f"Blocked forwarding lead {lead.lead_id}: {error_msg}")
+        return False
+
+    try:
+        with httpx.Client(timeout=20.0, follow_redirects=False) as client:
+            response = client.post(validated_crm_url, content=payload_str, headers=headers)
             response.raise_for_status()
 
         db.leads.update_one(
             {"lead_id": lead.lead_id},
             {"$set": {
                 "status": "forwarded",
-                "forwarded_to": mapping.crm_url,
+                "forwarded_to": validated_crm_url,
                 "forward_response": response.text[:1000],
                 "updated_at": now,
             }}
         )
-        logger.info(f"Lead {lead.lead_id} forwarded to {mapping.crm_url}.")
+        logger.info(f"Lead {lead.lead_id} forwarded to {validated_crm_url}.")
         return True
 
     except httpx.HTTPStatusError as e:
         error_msg = f"HTTP {e.response.status_code}: {e.response.text[:500]}"
         db.leads.update_one(
             {"lead_id": lead.lead_id},
-            {"$set": {"status": "failed", "forwarded_to": mapping.crm_url, "error_message": error_msg, "updated_at": now}}
+            {"$set": {"status": "failed", "forwarded_to": validated_crm_url, "error_message": error_msg, "updated_at": now}}
         )
         logger.error(f"HTTP error forwarding lead {lead.lead_id}: {error_msg}")
 
     except Exception as e:
+        safe_err = _sanitize_error(e)
         db.leads.update_one(
             {"lead_id": lead.lead_id},
-            {"$set": {"status": "failed", "forwarded_to": mapping.crm_url, "error_message": str(e)[:500], "updated_at": now}}
+            {"$set": {"status": "failed", "forwarded_to": validated_crm_url, "error_message": safe_err[:500], "updated_at": now}}
         )
-        logger.error(f"Error forwarding lead {lead.lead_id}: {e}")
+        logger.error(f"Error forwarding lead {lead.lead_id}: {safe_err}")
 
     return False
 
@@ -295,11 +324,12 @@ def exchange_code_for_user_token(code: str, redirect_uri: str) -> Optional[str]:
         with httpx.Client(timeout=15.0) as client:
             resp = client.get(url, params=params)
             if not resp.is_success:
-                logger.error(f"Erro na troca de code por token (step 1). Status={resp.status_code} | Body={resp.text} | redirect_uri={redirect_uri}")
+                logger.error(f"Erro na troca de code por token (step 1). Status={resp.status_code} | Body={resp.text[:300]} | redirect_uri={redirect_uri}")
                 return None
-            short_token = resp.json().get("access_token")
+            resp_json = resp.json()
+            short_token = resp_json.get("access_token")
             if not short_token:
-                logger.error(f"Token de curta duração ausente na resposta: {resp.json()}")
+                logger.error(f"Token de curta duração ausente na resposta: error={resp_json.get('error')}")
                 return None
 
             long_params = {
@@ -310,44 +340,46 @@ def exchange_code_for_user_token(code: str, redirect_uri: str) -> Optional[str]:
             }
             long_resp = client.get(url, params=long_params)
             if not long_resp.is_success:
-                logger.error(f"Erro na troca por token de longa duração (step 2). Status={long_resp.status_code} | Body={long_resp.text}")
+                logger.error(f"Erro na troca por token de longa duração (step 2). Status={long_resp.status_code} | Body={long_resp.text[:300]}")
                 return None
             return long_resp.json().get("access_token")
 
     except Exception as e:
-        logger.error(f"Exceção ao trocar OAuth code por token da Meta: {e}")
+        logger.error(f"Exceção ao trocar OAuth code por token da Meta: {_sanitize_error(e)}")
         return None
 
 
 def fetch_user_pages(user_token: str) -> list[dict]:
     """Fetches all pages administered by the user along with their Page Access Tokens."""
     url = f"https://graph.facebook.com/{META_GRAPH_API_VERSION}/me/accounts"
-    params = {"access_token": user_token, "limit": 100}
+    params = {"limit": 100}
+    headers = {"Authorization": f"Bearer {user_token}"}
     try:
         with httpx.Client(timeout=15.0) as client:
-            resp = client.get(url, params=params)
+            resp = client.get(url, params=params, headers=headers)
             resp.raise_for_status()
             return [
                 {"id": item.get("id"), "name": item.get("name"), "access_token": item.get("access_token")}
                 for item in resp.json().get("data", [])
             ]
     except Exception as e:
-        logger.error(f"Error fetching user pages from Meta: {e}")
+        logger.error(f"Error fetching user pages from Meta: {_sanitize_error(e)}")
         return []
 
 
 def subscribe_page_to_app(page_id: str, page_token: str) -> bool:
     """Subscribes a page to receive leadgen webhook events from our Meta app."""
     url = f"https://graph.facebook.com/{META_GRAPH_API_VERSION}/{page_id}/subscribed_apps"
-    payload = {"subscribed_fields": "leadgen", "access_token": page_token}
+    payload = {"subscribed_fields": "leadgen"}
+    headers = {"Authorization": f"Bearer {page_token}"}
     try:
         with httpx.Client(timeout=15.0) as client:
-            resp = client.post(url, data=payload)
+            resp = client.post(url, data=payload, headers=headers)
             resp.raise_for_status()
             logger.info(f"Page {page_id} subscribed to webhook successfully.")
             return True
     except Exception as e:
-        logger.error(f"Error subscribing page {page_id} to webhook: {e}")
+        logger.error(f"Error subscribing page {page_id} to webhook: {_sanitize_error(e)}")
         return False
 
 
@@ -392,17 +424,20 @@ def fetch_forms_for_page(page_id: str, access_token: str) -> list[dict]:
     Fetches all active lead-gen forms associated with a Facebook page.
     Returns a list of dicts: [{"id": "...", "name": "..."}, ...]
     """
-    url = f"https://graph.facebook.com/{META_GRAPH_API_VERSION}/{page_id}/leadgen_forms"
+    url: Optional[str] = f"https://graph.facebook.com/{META_GRAPH_API_VERSION}/{page_id}/leadgen_forms"
     params = {
         "fields": "id,name,status",
-        "access_token": access_token,
         "limit": 100,
     }
+    headers: Optional[dict[str, str]] = {"Authorization": f"Bearer {access_token}"}
     forms = []
     try:
         with httpx.Client(timeout=15.0) as client:
             while url:
-                resp = client.get(url, params=params)
+                if not _is_meta_graph_url(url):
+                    logger.warning(f"Ignoring unexpected pagination URL for page {page_id}.")
+                    break
+                resp = client.get(url, params=params, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
                 forms.extend(data.get("data", []))
@@ -410,8 +445,9 @@ def fetch_forms_for_page(page_id: str, access_token: str) -> list[dict]:
                 paging = data.get("paging", {})
                 url = paging.get("next")
                 params = {}  # next URL already contains all query params
+                headers = None if (url and "access_token=" in url) else {"Authorization": f"Bearer {access_token}"}
     except Exception as e:
-        logger.error(f"Error fetching forms for page {page_id}: {e}")
+        logger.error(f"Error fetching forms for page {page_id}: {_sanitize_error(e)}")
     return forms
 
 
@@ -489,10 +525,10 @@ def review_and_recover_leads(
             graph_url = f"https://graph.facebook.com/{META_GRAPH_API_VERSION}/{form_id}/leads"
             params = {
                 "fields": "id,created_time,field_data,form_id,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,platform",
-                "access_token": access_token,
                 "filtering": json.dumps([{"field": "time_created", "operator": "GREATER_THAN", "value": since_ts}]),
                 "limit": 100,
             }
+            req_headers: Optional[dict[str, str]] = {"Authorization": f"Bearer {access_token}"}
 
             try:
                 with httpx.Client(timeout=20.0) as client:
@@ -500,7 +536,10 @@ def review_and_recover_leads(
                     next_params = params
 
                     while next_url:
-                        resp = client.get(next_url, params=next_params)
+                        if not _is_meta_graph_url(next_url):
+                            logger.warning(f"[LeadReview] Ignoring unexpected pagination URL for form {form_id}.")
+                            break
+                        resp = client.get(next_url, params=next_params, headers=req_headers)
                         resp.raise_for_status()
                         page_data = resp.json()
 
@@ -537,17 +576,22 @@ def review_and_recover_leads(
                             except Exception as e:
                                 errors += 1
                                 logger.error(
-                                    f"[LeadReview] Error processing recovered lead {lead_id}: {e}"
+                                    f"[LeadReview] Error processing recovered lead {lead_id}: {_sanitize_error(e)}"
                                 )
 
                         # Pagination
                         paging = page_data.get("paging", {})
                         next_url = paging.get("next")
                         next_params = {}  # next URL already contains all params
+                        req_headers = (
+                            None
+                            if (next_url and "access_token=" in next_url)
+                            else {"Authorization": f"Bearer {access_token}"}
+                        )
 
             except Exception as e:
                 errors += 1
-                logger.error(f"[LeadReview] Error fetching leads for form {form_id}: {e}")
+                logger.error(f"[LeadReview] Error fetching leads for form {form_id}: {_sanitize_error(e)}")
 
     finished_at = datetime.utcnow()
     duration_s = (finished_at - started_at).total_seconds()

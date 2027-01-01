@@ -20,7 +20,7 @@
   </div>
   <div style="display: flex; gap: 10px;">
     {% if app_id %}
-      <a href="https://www.facebook.com/v19.0/dialog/oauth?client_id={{ app_id }}&redirect_uri={{ redirect_uri }}&scope=pages_show_list,pages_read_engagement,pages_manage_metadata,pages_manage_ads,leads_retrieval,business_management,ads_read&response_type=code&auth_type=rerequest" 
+      <a href="{{ admin_oauth_url }}" 
          class="btn btn-warning"
          style="background: linear-gradient(135deg, #1877f2, #155ec2); color: white; border: none; font-weight: 600;">
         📘 Conectar Facebook Login
@@ -66,13 +66,17 @@
           </td>
           <td style="display:flex;gap:6px;flex-wrap:wrap;">
             <form method="post" action="/connections/{{ c.page_id }}/toggle" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
               <button type="submit" class="btn btn-ghost btn-sm">
                 {{ '⏸ Desativar' if c.active else '▶ Ativar' }}
               </button>
             </form>
             <form method="post" action="/connections/{{ c.page_id }}/delete"
               style="display:inline;"
-              onsubmit="return confirm('Remover conexão da página {{ c.page_name }}?')">
+              data-confirm-prefix="Remover conexão da página"
+              data-confirm-name="{{ c.page_name }}"
+              onsubmit="return confirmNamedAction(this)">
+              <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
               <button type="submit" class="btn btn-danger btn-sm">🗑 Remover</button>
             </form>
           </td>
@@ -138,9 +142,11 @@
           </td>
           <td style="text-align: center;">
             <button
+              type="button"
               class="btn btn-ghost btn-sm"
-              onclick="copyOnboardLink({{ m.id }}, this)"
-              title="Copiar link para enviar ao cliente"
+              data-onboard-path="{{ m.onboard_path }}"
+              onclick="copyOnboardLink(this)"
+              title="Copiar link assinado (válido por {{ onboard_ttl_hours }}h) para enviar ao cliente"
               style="white-space: nowrap;"
             >
               🔗 Copiar Link
@@ -156,13 +162,17 @@
           </td>
           <td style="display:flex;gap:6px;flex-wrap:wrap;">
             <form method="post" action="/mappings/{{ m.id }}/toggle" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
               <button type="submit" class="btn btn-ghost btn-sm">
                 {{ '⏸ Desativar' if m.active else '▶ Ativar' }}
               </button>
             </form>
             <form method="post" action="/mappings/{{ m.id }}/delete"
               style="display:inline;"
-              onsubmit="return confirm('Remover mapeamento de {{ m.client_name }}?')">
+              data-confirm-prefix="Remover mapeamento de"
+              data-confirm-name="{{ m.client_name }}"
+              onsubmit="return confirmNamedAction(this)">
+              <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
               <button type="submit" class="btn btn-danger btn-sm">🗑 Remover</button>
             </form>
           </td>
@@ -196,6 +206,7 @@
   <div class="modal">
     <h2>+ Novo Mapeamento</h2>
     <form method="post" action="/mappings/create">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
       <div class="form-group">
         <label>Nome do Cliente *</label>
         <input type="text" name="client_name" placeholder="Ex: Empresa XYZ" required id="client-name-input" />
@@ -268,8 +279,15 @@
     }
   }
 
-  function copyOnboardLink(mappingId, btn) {
-    const link = `${window.location.origin}/onboard/${mappingId}`;
+  function confirmNamedAction(form) {
+    const prefix = form.dataset.confirmPrefix || 'Confirmar ação em';
+    const name = form.dataset.confirmName || '';
+    return confirm(`${prefix} ${name}?`);
+  }
+
+  function copyOnboardLink(btn) {
+    const onboardPath = btn.dataset.onboardPath || '';
+    const link = `${window.location.origin}${onboardPath}`;
     navigator.clipboard.writeText(link).then(() => {
       const original = btn.innerHTML;
       btn.innerHTML = '✅ Copiado!';

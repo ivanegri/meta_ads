@@ -244,8 +244,7 @@
     </div>
 
     <form method="post" action="/onboard/complete" id="select-form">
-      <input type="hidden" name="mapping_id" value="{{ mapping_id }}" />
-      <input type="hidden" name="user_access_token" value="{{ user_access_token }}" />
+      <input type="hidden" name="onboarding_token" value="{{ onboarding_token }}" />
 
       <p class="pages-label">Páginas disponíveis</p>
 
@@ -257,9 +256,7 @@
             type="radio"
             name="page_id"
             value="{{ page.id }}"
-            data-name="{{ page.name }}"
-            data-token="{{ page.access_token }}"
-            onchange="onPageSelect(this)"
+            onchange="onPageSelect()"
             required
           />
           <div class="page-card">
@@ -272,10 +269,6 @@
         </label>
         {% endfor %}
       </div>
-
-      <!-- Campos ocultos preenchidos via JS ao selecionar -->
-      <input type="hidden" name="page_name" id="input-page-name" />
-      <input type="hidden" name="page_access_token" id="input-page-token" />
 
       <button type="submit" class="btn-connect" id="btn-submit" disabled>
         🔗 Conectar Página Selecionada
@@ -293,9 +286,7 @@
   </div>
 
   <script>
-    function onPageSelect(radio) {
-      document.getElementById('input-page-name').value = radio.dataset.name;
-      document.getElementById('input-page-token').value = radio.dataset.token;
+    function onPageSelect() {
       document.getElementById('btn-submit').disabled = false;
     }
 
